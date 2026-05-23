@@ -365,7 +365,6 @@ class MVPortfolio:
         df_indexed = df.set_index('Asset')
         return df_indexed
 
-
     def daily_portfolio_returns(self, weights, start_date=None, end_date=None):
         """The daily portfolio returns for the weights between two dates."""
         if(start_date is None):
@@ -401,7 +400,7 @@ class MVPortfolio:
 
     def yearly_returns(self, weights):
         """The return for the weights for each complete calendar year."""
-        # This will take iterable of weights and build the dictionary I can pass to the next method
+        # This will take an iterable of weights and build the dictionary I can pass to the next method
         year_one = self.first_yearly_trading_date.year
         last_year = self.last_yearly_trading_date.year
         last_year_plus_one = last_year + 1
@@ -488,8 +487,8 @@ class MVPortfolio:
                     comparison_check_five = False
                     break  
                     
-        # Google Colab requires adjusting my formatting
-        plt.figure(figsize=(6, 3)) 
+        # Google Colab requires adjusting my formatting to (6, 3) I prefer (10, 6)
+        plt.figure(figsize=(10, 6)) 
         plt.rc('legend', fontsize='xx-small')
         if(self.bm_returns is not None):
             bm_annual_return = self.annualized_return(self.bm_returns, [1])
@@ -631,8 +630,8 @@ class MVPortfolio:
                     comparison_check_five = False
                     break  
 
-        # Google Colab requires adjusting my formatting
-        plt.figure(figsize=(6, 3)) 
+        # Google Colab requires adjusting my formatting, switching back from (6, 3) to (10, 6)
+        plt.figure(figsize=(10, 6)) 
         plt.rc('legend', fontsize='xx-small')
         if(self.bm_returns is not None):
             benchmark_returns = self.bm_returns[start_date:end_date].cumsum().apply(np.exp)
