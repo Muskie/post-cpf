@@ -333,6 +333,17 @@ class MVPortfolio:
         """Annualized Sharpe Ratio of the weights and returns."""
         return cls.annualized_return(rets, weights) / cls.annualized_volatility(rets, weights)
 
+    @classmethod
+    def information_ratio(cls, active_returns):
+        """Annualized Information Ratio of the weights and returns."""
+        mean_active = active_returns.mean() 
+        tracking_error = active_returns.std(ddof=1)
+        if tracking_error == 0:
+            ir = 0.0
+        else:
+            ir = (mean_active / tracking_error) * np.sqrt(252)
+        return ir
+
     def maximum_return_portfolio(self):
         """The weights which lead to the maximum return within boundaries and constraints."""
         opt = minimize(lambda weights: -MVPortfolio.annualized_return(self.our_returns, weights),
@@ -357,6 +368,14 @@ class MVPortfolio:
                        constraints=self.cons)
         return opt['x']
 
+    def maximum_ir_portfolio(self):
+        """The weights that maximize the Information Ratio."""
+        opt = minimize(lambda weights: -MVPortfolio.information_ratio(self.daily_active_returns(weights)),
+                       self.equal_weights,
+                       bounds=self.bnds,
+                       constraints=self.cons)
+        return opt['x']
+
     def dataframe_for_weights(self, weights):
         """Displayes a pandas dataframe of asset weights."""
         data = {'Asset': self.holdings,
@@ -372,7 +391,21 @@ class MVPortfolio:
         if(end_date is None):
             end_date = self.our_returns.index[-1]
         return self.our_returns[start_date:end_date].mul(weights, axis=1).sum(axis=1)
-
+        
+    def daily_active_returns(self, weights, start_date=None, end_date=None):
+        """The daily portfolio returns minus the daily benechmark returns between two dates."""
+        if(start_date is None):
+            start_date = self.our_returns.index[0]
+        if(end_date is None):
+            end_date = self.our_returns.index[-1]
+        daily_portfolio_returns = self.daily_portfolio_returns(weights, start_date, end_date)
+        df = daily_portfolio_returns.to_frame(name='Portfolio') # Above method returns a series and now I want a dataframe
+        # Adjusting the timezones proved necessary
+        df.index = pd.to_datetime(df.index).tz_localize(None)
+        temp_bm_returns = self.bm_returns[start_date:end_date]
+        temp_bm_returns.index = pd.to_datetime(temp_bm_returns.index).tz_localize(None)
+        return df['Portfolio'].sub(temp_bm_returns['BM'])
+        
     def cummulative_portfolio_returns(self, weights, start_date=None, end_date=None):
         """The cummulative portfolio returns for given weights between two dates."""
         if(start_date is None):
@@ -434,6 +467,9 @@ class MVPortfolio:
         maximum_sharpe_weights = self.maximum_sharpe_portfolio()
         maximum_sharpe_return = self.annualized_return(self.our_returns, maximum_sharpe_weights)
         maximum_sharpe_volatility = self.annualized_volatility(self.our_returns, maximum_sharpe_weights)
+        maximum_ir_weights = self.maximum_ir_portfolio()
+        maximum_ir_return = self.annualized_return(self.our_returns, maximum_ir_weights)
+        maximum_ir_volatility = self.annualized_volatility(self.our_returns, maximum_ir_weights)
         equal_weight_return = self.annualized_return(self.our_returns, self.equal_weights)
         equal_weight_volatility = self.annualized_volatility(self.our_returns, self.equal_weights)
 
@@ -444,7 +480,7 @@ class MVPortfolio:
         comparison_return_two = minimum_risk_return 
         comparison_return_three = minimum_risk_return 
         comparison_return_four = minimum_risk_return 
-        comparison_return_five = minimum_risk_return 
+        comparison_return_five = minimum_risk_return
         
         comparison_check_one = True
         comparison_check_two = True
@@ -487,7 +523,7 @@ class MVPortfolio:
                     comparison_check_five = False
                     break  
                     
-        # Google Colab requires adjusting my formatting to (6, 3) I prefer (10, 6)
+        # Google Colab inspired adjusting my formatting to (6, 3) I prefer (10, 6)
         plt.figure(figsize=(10, 6)) 
         plt.rc('legend', fontsize='xx-small')
         if(self.bm_returns is not None):
@@ -531,6 +567,7 @@ class MVPortfolio:
         else:
             ranked_returns = np.array([minimum_risk_return, 
                                        maximum_sharpe_return, 
+                                       maximum_ir_return,
                                        equal_weight_return, 
                                        bm_annual_return, 
                                        comparison_return_one,
@@ -554,6 +591,8 @@ class MVPortfolio:
             plt.plot(target_volatilities, target_returns, color='dodgerblue', lw=4.0, label='Efficient Frontier')
         plt.plot(maximum_sharpe_volatility, maximum_sharpe_return,
                  color='gold', marker='*', markersize=14.0, label='Maximum Sharpe Portfolio')
+        plt.plot(maximum_ir_volatility, maximum_ir_return,
+                 color='silver', marker='*', markersize=7.0, label='Maximum Information Ratio Portfolio')
         plt.plot(minimum_risk_volatility, minimum_risk_return,
                   color='forestgreen', marker='*', markersize=10.0, label='Minimum Risk Portfolio')
         plt.plot(equal_weight_volatility, equal_weight_return,
@@ -581,6 +620,11 @@ class MVPortfolio:
         maximum_sharpe_returns = self.cummulative_portfolio_returns(weights=maximum_sharpe_weights,
                                                                   start_date=start_date,
                                                                   end_date=end_date)
+        maximum_ir_weights = self.maximum_ir_portfolio()
+        maximum_ir_returns = self.cummulative_portfolio_returns(weights=maximum_ir_weights,
+                                                                  start_date=start_date,
+                                                                  end_date=end_date)
+        
         equal_weight_returns = self.cummulative_portfolio_returns(weights=self.equal_weights,
                                                                   start_date=start_date,
                                                                   end_date=end_date)
@@ -661,7 +705,9 @@ class MVPortfolio:
                                                                        start_date=start_date,
                                                                        end_date=end_date)
             plt.plot(portfolio_five_returns, 'fuchsia', lw=1.0, label=self.portfolio_five_name)
+            
         plt.plot(maximum_sharpe_returns, 'gold', lw=1.0, label='Maximum Sharpe Portfolio')
+        plt.plot(maximum_ir_returns, 'silver', lw=1.0, label='Maximum Information Ratio Portfolio')
         plt.plot(minimum_risk_returns, 'forestgreen', lw=1.0, label='Minimum Risk Portfolio')
         plt.plot(equal_weight_returns, 'cyan', lw=1.0, label='Equal Weight Portfolio')
         plt.plot(maximum_bounded_returns, 'dimgrey', lw=1.0, label='Maximum Return Efficient Portfolio')
@@ -677,14 +723,16 @@ class MVPortfolio:
         portfolio_return = self.annualized_return(self.our_returns, portfolio_weights)
         portfolio_volatility = self.annualized_volatility(self.our_returns, portfolio_weights)
         portfolio_sharpe_ratio = self.sharpe_ratio(self.our_returns, portfolio_weights)
+        portfolio_information_ratio = self.information_ratio(self.daily_active_returns(portfolio_weights))
         portfolio_yearly_returns = self.yearly_returns(portfolio_weights)
         portfolio_values.append(portfolio_return)
         portfolio_values.append(portfolio_volatility)
         portfolio_values.append(portfolio_sharpe_ratio)
+        portfolio_values.append(portfolio_information_ratio)
         portfolio_values.extend(portfolio_weights)
         portfolio_values.extend(list(portfolio_yearly_returns.values()))
 
-        my_index = ["Annualized Return", "Annualized Volatility", "Annualized Sharpe Ratio"]
+        my_index = ["Annualized Return", "Annualized Volatility", "Annualized Sharpe Ratio", "Annualized Information Ratio"]
         my_index.extend(self.holdings)
         years = list(portfolio_yearly_returns.keys())
         my_index.extend(years)
@@ -703,6 +751,12 @@ class MVPortfolio:
         summary_df = pd.concat((summary_df,
                                self.summary_dataframe_for_weights(maximum_sharpe_weights,
                                                                   'Maximum Sharpe Portfolio')),
+                               axis=1)
+
+        maximum_ir_weights = self.maximum_ir_portfolio()
+        summary_df = pd.concat((summary_df,
+                               self.summary_dataframe_for_weights(maximum_ir_weights,
+                                                                  'Maximum Information Ratio Portfolio')),
                                axis=1)
                                
         minimum_risk_weights = self.minimum_risk_portfolio()
