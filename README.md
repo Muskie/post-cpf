@@ -1,6 +1,6 @@
 # Balanced Portfolio Asset Allocation with Sckit-Learn and PyTorch
 
-Code and data for my *Certificate in Python for Finance* final project:
+Updated code and data from my *Certificate in Python for Finance* final project:
 
 By [Andrew Muschamp McKay](https://www.muschamp.ca/)
 
@@ -16,8 +16,8 @@ The assets chosen are publicly available in Canada and the prices and returns us
 
 **Requirments** 
 
-* Python version 3.12.2
-* numpy, pandas, torch, scipy, matplotlib, pandas_market_calendar, prettytable, seaborn
+* Python version 3.14.6
+* numpy, pandas, torch, scipy, matplotlib, pandas_market_calendar, prettytable, quantmod
 
 **Acknowledgements**
 
