@@ -6,14 +6,15 @@ import pandas_market_calendars as mcal
 from scipy.optimize import minimize
 from prettytable import PrettyTable
 from datetime import datetime
-# I tried including these in the Jupyter Notebook as it may help with rendering in Google Colab
+from scipy.stats import norm
+# I tried including these in the Jupyter Notebook as well as it may help with rendering in Google Colab
 plt.style.use('seaborn-v0_8')
 pd.set_option("display.precision", 5)
 np.set_printoptions(suppress=True,
         formatter={'float': lambda x: f'{x:.4f}'})
 
 import warnings
-warnings.filterwarnings('ignore') # I get a RuntimeWarning: Mean of empty slice. Or did so I added this.
+warnings.filterwarnings('ignore') # I previously got a RuntimeWarning: Mean of empty slice. Or did so I added this.
 
 
 class MVPortfolio:
@@ -130,7 +131,7 @@ class MVPortfolio:
         schedule = self.calendar.schedule(start_date=year_start_date, end_date=year_end_date)
         if not schedule.empty:
             self.last_yearly_trading_date = schedule.index[-1].to_pydatetime()
-        # This will reduce one year but perhaps isn't perfect, but it is safe
+        # This will reduce one year which perhaps isn't perfect, but it is safe
         if(self.last_yearly_trading_date.month > last_date_of_data.month):
             prev_year_of_data = last_year_of_data - 1
             year_start_date = datetime(prev_year_of_data, 1, 1)
@@ -317,7 +318,7 @@ class MVPortfolio:
         print("Remember target asset class weights", self.asset_class_weights, "can be overruled by bnds.")
         print("Current bnds are", self.bnds)
 
-    # This is my two static one class method solution
+    # I use static methods and then class methods to call static methods for some key calculations
     @staticmethod        
     def annualized_return(rets, weights):
         """Annualized return of the weights and returns."""
@@ -328,13 +329,56 @@ class MVPortfolio:
         """Annualized volatility of the weights and returns."""
         return math.sqrt(np.dot(weights, np.dot(rets.cov() * 252 , weights)))
 
-    @classmethod
-    def sharpe_ratio(cls, rets, weights):
-        """Annualized Sharpe Ratio of the weights and returns."""
-        return cls.annualized_return(rets, weights) / cls.annualized_volatility(rets, weights)
+    @staticmethod
+    def value_at_risk(rets, weights, confidence=0.99):
+        """Value At Risk for the weights and returns at confidence level."""
+        x = np.matrix(weights).T
+        mu = np.matrix(rets.mean()).T
+        vol = np.matrix(rets.std()).T
+        sigma = np.matrix(rets.cov())
+        alpha=confidence
+        var = -x.T*mu + norm.ppf(alpha)*np.sqrt(x.T*sigma*x)
+        return var.item()
 
-    @classmethod
-    def information_ratio(cls, active_returns):
+    @staticmethod
+    def expected_shortfall(rets, weights, confidence=0.99):
+        """Value At Risk for the weights and returns at confidence level."""
+        x = np.matrix(weights).T
+        mu = np.matrix(rets.mean()).T
+        vol = np.matrix(rets.std()).T
+        sigma = np.matrix(rets.cov())
+        alpha=confidence
+        shortfall = -x.T*mu + (np.sqrt(x.T*sigma*x))/(1-alpha)*norm.pdf(norm.ppf(alpha))
+        return shortfall.item()
+
+    @staticmethod
+    def upside_capture(portfolio_returns, bm_returns):
+        """Calculates the upside capture ratio."""
+        df = pd.DataFrame(
+            {'Portfolio': portfolio_returns['Portfolio'], 'Benchmark': bm_returns['BM']}
+        ).dropna()
+        
+        up_market = df[df['Benchmark'] > 0]
+        portfolio_compounded = (1 + up_market['Portfolio']).prod() - 1
+        benchmark_compounded = (1 + up_market['Benchmark']).prod() - 1
+        upside_capture = (portfolio_compounded / benchmark_compounded) # * 100
+        return upside_capture
+
+    @staticmethod
+    def downside_capture(portfolio_returns, bm_returns):
+        """Calculates the downside capture ratio."""
+        df = pd.DataFrame(
+            {'Portfolio': portfolio_returns['Portfolio'], 'Benchmark': bm_returns['BM']}
+        ).dropna()
+        
+        down_market = df[df['Benchmark'] < 0]
+        portfolio_compounded = (1 + down_market['Portfolio']).prod() - 1
+        benchmark_compounded = (1 + down_market['Benchmark']).prod() - 1
+        downside_capture = (portfolio_compounded / benchmark_compounded) # * 100
+        return downside_capture
+
+    @staticmethod 
+    def information_ratio(active_returns):
         """Annualized Information Ratio of the weights and returns."""
         mean_active = active_returns.mean() 
         tracking_error = active_returns.std(ddof=1)
@@ -343,6 +387,11 @@ class MVPortfolio:
         else:
             ir = (mean_active / tracking_error) * np.sqrt(252)
         return ir
+        
+    @classmethod
+    def sharpe_ratio(cls, rets, weights):
+        """Annualized Sharpe Ratio of the weights and returns."""
+        return cls.annualized_return(rets, weights) / cls.annualized_volatility(rets, weights)
 
     def maximum_return_portfolio(self):
         """The weights which lead to the maximum return within boundaries and constraints."""
@@ -399,12 +448,20 @@ class MVPortfolio:
         if(end_date is None):
             end_date = self.our_returns.index[-1]
         daily_portfolio_returns = self.daily_portfolio_returns(weights, start_date, end_date)
+        
         df = daily_portfolio_returns.to_frame(name='Portfolio') # Above method returns a series and now I want a dataframe
         # Adjusting the timezones proved necessary
         df.index = pd.to_datetime(df.index).tz_localize(None)
         temp_bm_returns = self.bm_returns[start_date:end_date]
         temp_bm_returns.index = pd.to_datetime(temp_bm_returns.index).tz_localize(None)
         return df['Portfolio'].sub(temp_bm_returns['BM'])
+        
+        # This looks cleaner, because I used the DataFrame constructor and dropped NA
+        #temp_bm_returns = self.bm_returns[start_date:end_date]
+        #df = pd.DataFrame(
+        #    {'Portfolio': daily_portfolio_returns, 'Benchmark': temp_bm_returns}
+        #).dropna()
+        #return df['Portfolio'] - df['Benchmark']
         
     def cummulative_portfolio_returns(self, weights, start_date=None, end_date=None):
         """The cummulative portfolio returns for given weights between two dates."""
@@ -724,15 +781,32 @@ class MVPortfolio:
         portfolio_volatility = self.annualized_volatility(self.our_returns, portfolio_weights)
         portfolio_sharpe_ratio = self.sharpe_ratio(self.our_returns, portfolio_weights)
         portfolio_information_ratio = self.information_ratio(self.daily_active_returns(portfolio_weights))
+        portfolio_var = self.value_at_risk(self.our_returns, portfolio_weights)
+        portfolio_expected_shortfall = self.expected_shortfall(self.our_returns, portfolio_weights)
+        portfolio_upside = self.upside_capture(self.daily_portfolio_returns(portfolio_weights).to_frame(name='Portfolio'),
+                                                       self.bm_returns)
+        portfolio_downside = self.downside_capture(self.daily_portfolio_returns(portfolio_weights).to_frame(name='Portfolio'),
+                                                       self.bm_returns)
         portfolio_yearly_returns = self.yearly_returns(portfolio_weights)
         portfolio_values.append(portfolio_return)
         portfolio_values.append(portfolio_volatility)
         portfolio_values.append(portfolio_sharpe_ratio)
         portfolio_values.append(portfolio_information_ratio)
+        portfolio_values.append(portfolio_var)
+        portfolio_values.append(portfolio_expected_shortfall)
+        portfolio_values.append(portfolio_upside)
+        portfolio_values.append(portfolio_downside)
         portfolio_values.extend(portfolio_weights)
         portfolio_values.extend(list(portfolio_yearly_returns.values()))
 
-        my_index = ["Annualized Return", "Annualized Volatility", "Annualized Sharpe Ratio", "Annualized Information Ratio"]
+        my_index = ["Annualized Return", 
+                    "Annualized Volatility", 
+                    "Annualized Sharpe Ratio", 
+                    "Annualized Information Ratio",
+                    "Value at Risk",
+                    "Expected Shortfall",
+                    "Upside Capture Ratio",
+                    "Downside Capture Ratio"]
         my_index.extend(self.holdings)
         years = list(portfolio_yearly_returns.keys())
         my_index.extend(years)
@@ -744,7 +818,7 @@ class MVPortfolio:
 
     def summary(self):
         """Returns a dataframe summarizing various aspects of various portfolios."""
-        # Four Portfolios are always calculated, five more are potentially calculated
+        # Five Portfolios are always calculated, five more are potentially calculated
         summary_df = pd.DataFrame()
 
         maximum_sharpe_weights = self.maximum_sharpe_portfolio()
